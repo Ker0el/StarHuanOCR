@@ -132,12 +132,26 @@ class SettingsWindow(QWidget):
         self.api_key_edit = QLineEdit()
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("sk-...")
+        self.api_key_link = QLabel(
+            '<a href="https://platform.deepseek.com/api_keys" '
+            'style="color:#4cc2ff; text-decoration:none;">申请 Key</a>'
+        )
+        self.api_key_link.setTextFormat(Qt.TextFormat.RichText)
+        self.api_key_link.setOpenExternalLinks(True)
+        self.api_key_link.setToolTip("https://platform.deepseek.com/api_keys")
+        self.api_key_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        key_row = QWidget()
+        key_layout = QHBoxLayout(key_row)
+        key_layout.setContentsMargins(0, 0, 0, 0)
+        key_layout.setSpacing(8)
+        key_layout.addWidget(self.api_key_edit, 1)
+        key_layout.addWidget(self.api_key_link)
         self.auto_translate_switch = make_switch()
 
         self.translation_details = QWidget()
         details_form = QFormLayout(self.translation_details)
         details_form.setContentsMargins(0, 0, 0, 0)
-        details_form.addRow(QLabel("DeepSeek API Key"), self.api_key_edit)
+        details_form.addRow(QLabel("DeepSeek API Key"), key_row)
         details_form.addRow(QLabel("自动翻译"), self.auto_translate_switch)
         self.translation_details.setVisible(False)
 

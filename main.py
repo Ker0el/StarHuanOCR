@@ -65,10 +65,12 @@ def selftest() -> int:
         sample = out.parent / "selftest_image.png"
         if sample.exists():
             import cv2
+            import numpy as np
 
-            image = cv2.imread(str(sample))
+            # cv2.imread 不支持中文路径（安装目录是「星幻OCR」），改用 fromfile 读再解码
+            image = cv2.imdecode(np.fromfile(str(sample), dtype=np.uint8), cv2.IMREAD_COLOR)
             recognized = engine.recognize(image)
-            result += f" text_len={len(recognized.text)}"
+            result += f" text_len={len(recognized.text)} qr={len(recognized.qr_texts)}"
         code = 0
     except Exception as exc:
         result = f"failed: {exc!r}"

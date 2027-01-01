@@ -97,21 +97,28 @@ class Pipeline(QObject):
     def _on_result(self, result: OcrResult) -> None:
         self._stop_chip()
         text = result.text.strip()
-        if not text:
+        qr_texts = tuple(getattr(result, "qr_texts", ()) or ())
+        if not text and not qr_texts:
             if self.config.show_result:
                 self.window.show_result("", self._anchor)
             self.status_changed.emit("未识别到文字")
             return
+        copy_payload = text if text else "\n".join(qr_texts)
         if self.config.auto_copy:
-            self._copy(text)
+            self._copy(copy_payload)
         self._current_text = text
         if self.config.show_result:
-            self.window.show_result(text, self._anchor, copied=self.config.auto_copy)
-            available = self._translation_available()
+            self.window.show_result(
+                text, self._anchor, copied=self.config.auto_copy, qr_texts=qr_texts
+            )
+            available = self._translation_available() and bool(text)
             self.window.set_translation_available(available)
             if available and self.config.auto_translate:
                 self.translate_current()
-        self.status_changed.emit(f"识别完成 · {result.elapsed_ms} ms · {result.device}")
+        if qr_texts:
+            self.status_changed.emit(f"识别到二维码 · {result.elapsed_ms} ms · {result.device}")
+        else:
+            self.status_changed.emit(f"识别完成 · {result.elapsed_ms} ms · {result.device}")
 
     # --- 翻译 ---
     def _translation_available(self) -> bool:

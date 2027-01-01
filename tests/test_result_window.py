@@ -163,3 +163,46 @@ def test_new_result_hides_previous_translation(qtbot):
     w.show_translation("你好")
     w.show_result("World", QRect(0, 0, 10, 10))
     assert w.translation_view.isHidden() is True
+
+
+def test_show_result_with_qr_link_builds_clickable_label(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    w.show_result("", QRect(100, 100, 200, 50), qr_texts=("https://example.com/x",))
+    assert w.qr_box.isHidden() is False
+    assert len(w.qr_labels) == 1
+    label = w.qr_labels[0]
+    assert label.openExternalLinks() is True
+    assert 'href="https://example.com/x"' in label.text()
+    assert w.text_edit.toPlainText() == "https://example.com/x"
+
+
+def test_show_result_with_www_qr_prefixes_https(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    w.show_result("", QRect(0, 0, 10, 10), qr_texts=("www.example.com",))
+    assert 'href="https://www.example.com"' in w.qr_labels[0].text()
+
+
+def test_show_result_without_qr_hides_qr_box(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    w.show_result("", QRect(0, 0, 10, 10), qr_texts=("https://example.com",))
+    w.show_result("普通文字", QRect(0, 0, 10, 10))
+    assert w.qr_box.isHidden() is True
+    assert w.qr_labels == []
+
+
+def test_show_result_non_link_qr_shows_detected_hint(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    w.show_result("", QRect(0, 0, 10, 10), qr_texts=("weixin://dl/scan",))
+    assert w.qr_labels[0].text() == "已检测到二维码"
+    assert w.text_edit.toPlainText() == "weixin://dl/scan"
+
+
+def test_show_result_link_qr_uses_detected_prefix(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    w.show_result("", QRect(0, 0, 10, 10), qr_texts=("https://example.com",))
+    assert w.qr_labels[0].text().startswith("已检测到二维码")

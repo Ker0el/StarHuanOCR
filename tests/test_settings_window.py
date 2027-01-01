@@ -113,3 +113,10 @@ def test_api_key_change_is_saved(qtbot, tmp_path, monkeypatch):
     w.api_key_edit.setText("sk-xyz")
     w.api_key_edit.editingFinished.emit()
     assert "sk-xyz" in saved
+
+
+def test_api_key_apply_link_points_to_deepseek_console(qtbot):
+    w = SettingsWindow()
+    qtbot.addWidget(w)
+    assert "https://platform.deepseek.com/api_keys" in w.api_key_link.text()
+    assert w.api_key_link.openExternalLinks() is True

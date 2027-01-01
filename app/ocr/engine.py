@@ -11,6 +11,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal
 
 from app.ocr.layout import boxes_to_text
+from app.ocr.qr import decode_qr
 
 DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
 
@@ -29,6 +30,7 @@ class OcrResult:
     elapsed_ms: int
     device: str
     line_count: int
+    qr_texts: tuple[str, ...] = ()
 
 
 def choose_device(prefer_gpu: bool, available: Sequence[str]) -> str:
@@ -118,11 +120,16 @@ class OcrEngine:
             (box, txt, float(scores[i]) if i < len(scores) else 1.0)
             for i, (box, txt) in enumerate(zip(boxes, txts))
         ]
+        try:
+            qr_texts = tuple(decode_qr(image))
+        except Exception:
+            qr_texts = ()
         return OcrResult(
             text=boxes_to_text(items),
             elapsed_ms=elapsed_ms,
             device=self.device,
             line_count=len(txts),
+            qr_texts=qr_texts,
         )
 
 

@@ -1,6 +1,9 @@
 """结果窗口与识别中的等待胶囊。"""
 from __future__ import annotations
 
+import html
+from collections.abc import Sequence
+
 from PySide6.QtCore import QEvent, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import (
@@ -12,6 +15,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.ocr.qr import as_link
+from app.ui.fonts import load_app_font
 from app.ui.icon import load_icon
 from app.ui.theme import enable_acrylic
 
@@ -66,6 +71,13 @@ class ResultWindow(QWidget):
         )
         self.translation_view.setVisible(False)
 
+        self.qr_box = QWidget()
+        self.qr_layout = QVBoxLayout(self.qr_box)
+        self.qr_layout.setContentsMargins(2, 0, 2, 0)
+        self.qr_layout.setSpacing(4)
+        self.qr_box.setVisible(False)
+        self.qr_labels: list[QLabel] = []
+
         self.translate_button = QPushButton("翻译")
         self.translate_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.translate_button.setStyleSheet(
@@ -105,12 +117,18 @@ class ResultWindow(QWidget):
         root.setContentsMargins(12, 12, 12, 12)
         root.setSpacing(8)
         root.addWidget(self.text_edit, 1)
+        root.addWidget(self.qr_box)
         root.addWidget(self.translation_view)
         root.addLayout(buttons)
 
     # --- 对外 ---
-    def show_result(self, text: str, anchor: QRect, copied: bool = False) -> None:
-        self.text_edit.setPlainText(text)
+    def show_result(
+        self, text: str, anchor: QRect, copied: bool = False, qr_texts: Sequence[str] = ()
+    ) -> None:
+        qr_items = [item for item in qr_texts if item and item.strip()]
+        display = text if text.strip() else "\n".join(item.strip() for item in qr_items)
+        self.text_edit.setPlainText(display)
+        self._set_qr_items(qr_items)
         self.copy_button.setText("复制")
         self.copied_label.setVisible(copied)
         self.translation_view.setVisible(False)
@@ -129,6 +147,33 @@ class ResultWindow(QWidget):
         self.translation_view.setVisible(True)
         self.adjustSize()
         self.resize(self.width(), max(self.height(), 320))
+
+    def _set_qr_items(self, items: Sequence[str]) -> None:
+        for label in self.qr_labels:
+            self.qr_layout.removeWidget(label)
+            label.deleteLater()
+        self.qr_labels = []
+        for item in items:
+            value = item.strip()
+            link = as_link(value)
+            if link is not None:
+                href = html.escape(link, quote=True)
+                shown = html.escape(value)
+                label = QLabel(
+                    f'已检测到二维码：<a href="{href}" style="color: #7fd7ff;">{shown}</a>'
+                )
+                label.setTextFormat(Qt.TextFormat.RichText)
+                label.setOpenExternalLinks(True)
+                label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+            else:
+                label = QLabel("已检测到二维码")
+                label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                label.setStyleSheet("color: #f2f2f2; background: transparent;")
+            label.setWordWrap(True)
+            label.setFont(QFont(load_app_font(), 12))
+            self.qr_layout.addWidget(label)
+            self.qr_labels.append(label)
+        self.qr_box.setVisible(bool(self.qr_labels))
 
     def copy_text(self) -> None:
         QGuiApplication.clipboard().setText(self.text_edit.toPlainText())
