@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 APP_NAME = "星幻OCR"
-APP_VERSION = "0.1.2"
+APP_VERSION = "0.1.3"
 
 _appdata = os.environ.get("APPDATA") or str(Path.home())
 CONFIG_DIR = Path(_appdata) / "StarHuanOCR"
