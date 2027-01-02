@@ -38,7 +38,7 @@ Windows 截图 OCR 工具 · 中文离线识别 · 免费开源
 | 🔒 **离线私有** | 模型随安装包（163 MB），识别过程零联网，图片和文字都不出本机 |
 | 🌍 **50 种语言** | 中、英、日 + 46 种拉丁语系，一个模型搞定，不用切语言 |
 | 🌐 **可选翻译** | 填上自己的 DeepSeek API Key，结果窗多一个「翻译」按钮，还能自动翻译 |
-| 📷 **二维码识别** | 框选范围里的二维码一并解出，链接显示在结果窗里，点一下直接打开浏览器 |
+| 📷 **二维码识别** | 框选范围里的二维码一并解出（选区没框全时自动向外扩一点再试），链接显示在结果窗里，点一下直接打开浏览器；不需要可在设置里关掉 |
 | ⌨️ **任意快捷键** | F1–F24、PrintScreen、方向键、小键盘、标点，任意组合键都能设 |
 | 🎨 **深色亚克力** | 思源黑体 + 深色圆角窗口，不抢焦点、点窗外自动收起 |
 
@@ -84,11 +84,12 @@ F1  →  屏幕变暗  →  拖拽框选  →  松手  →  文字已在剪贴�
 | 快捷键 | 截图并识别 | `F1` |
 | 行为 | 自动复制到剪贴板 / 识别后弹出结果窗口 | 开 / 开 |
 | 翻译 | 启用翻译（DeepSeek）/ API Key / 自动翻译 | 关 / 空 / 关 |
-| 识别 | 优先使用 GPU / 识别精度 | 开 / 自动 |
-| 通用 | 开机自启 / 检查更新 | 开 / 开 |
+| 识别 | 优先使用 GPU / 识别二维码 / 识别精度 | 开 / 开 / 自动 |
+| 通用 | 开机自启 / 自动检查更新 | 开 / 开 |
+| 关于 | 版本 / 项目主页 / 检查更新按钮 | — |
 
 <div align="center">
-  <img src="docs/images/settings-v0.1.3.png" width="420" alt="设置界面">
+  <img src="docs/images/settings-v0.1.4.png" width="420" alt="设置界面">
 </div>
 
 **识别精度**：`自动` 会在 GPU 上选 medium（更准）、CPU 上选 small（更快）；也可以手动锁定。两档模型都在安装包里，切换不需要下载。
@@ -157,11 +158,11 @@ models\PP-OCRv6_rec_medium.onnx
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build\build.ps1        # CPU 版
-powershell -ExecutionPolicy Bypass -File build\build.ps1 -Gpu   # GPU 版（DirectML）
-ISCC.exe build\StarHuanOCR.iss                                  # 生成安装包
+powershell -ExecutionPolicy Bypass -File build\build.ps1 -Gpu   # GPU 版（DirectML），安装包自动加 _gpu 后缀
+powershell -ExecutionPolicy Bypass -File build\build.ps1 -All   # 一次产出 CPU + GPU 两个安装包
 ```
 
-产物在 `dist\StarHuanOCR\` 与 `dist\installer\`。
+脚本会自动切换 `onnxruntime` / `onnxruntime-directml` 运行库（结束时恢复 CPU 版），并调用 Inno Setup 生成安装包；产物在 `dist\StarHuanOCR\` 与 `dist\installer\`。
 
 ## 常见问题
 

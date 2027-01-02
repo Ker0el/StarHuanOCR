@@ -1,7 +1,7 @@
 """全屏蒙层与框选。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QPoint, QRect, Qt, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
@@ -27,21 +27,17 @@ class SelectionOverlay(QWidget):
     selected = Signal(QRect)
     cancelled = Signal()
 
-    def __init__(self, image: QImage, geometry: QRect) -> None:
+    def __init__(self, desktop: QImage, offset: QPoint, dimmed: QImage, geometry: QRect) -> None:
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setGeometry(geometry)
-        self._bg = image
+        self._desktop = desktop
+        self._offset = offset
+        self._dimmed = dimmed
         self._origin: QPoint | None = None
         self._current: QPoint | None = None
-
-    def begin(self, image: QImage, geometry: QRect) -> None:
-        self._bg = image
-        self.setGeometry(geometry)
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        self._last_dirty = QRect()
 
     # --- 事件 ---
     def mousePressEvent(self, event) -> None:  # noqa: N802
@@ -51,12 +47,17 @@ class SelectionOverlay(QWidget):
         if event.button() == Qt.MouseButton.LeftButton:
             self._origin = event.position().toPoint()
             self._current = self._origin
+            self._last_dirty = QRect()
             self.update()
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._origin is not None:
-            self._current = event.position().toPoint()
-            self.update()
+        if self._origin is None:
+            return
+        self._current = event.position().toPoint()
+        dirty = self._paint_rect(self._selection()).united(self._last_dirty)
+        if not dirty.isEmpty():
+            self.update(dirty.intersected(self.rect()))
+        self._last_dirty = self._paint_rect(self._selection())
 
     def mouseReleaseEvent(self, event) -> None:  # noqa: N802
         if event.button() != Qt.MouseButton.LeftButton or self._origin is None:
@@ -64,6 +65,7 @@ class SelectionOverlay(QWidget):
         local = normalize_selection(self._origin, event.position().toPoint(), self.rect())
         self._origin = None
         self._current = None
+        self._last_dirty = QRect()
         if local.isEmpty():
             self.cancelled.emit()
         else:
@@ -77,35 +79,46 @@ class SelectionOverlay(QWidget):
             self.cancelled.emit()
 
     # --- 绘制 ---
+    def _selection(self) -> QRect:
+        if self._origin is None or self._current is None:
+            return QRect()
+        return normalize_selection(self._origin, self._current, self.rect())
+
+    def _label_rect(self, local: QRect) -> QRect:
+        label = f"{local.width()} × {local.height()}"
+        metrics = self.fontMetrics()
+        box = metrics.boundingRect(label).adjusted(-7, -4, 7, 4)
+        anchor = QRect(local.left(), local.top() - box.height() - 4, box.width(), box.height())
+        if anchor.top() < 0:
+            anchor.moveTop(local.top() + 4)
+        return anchor
+
+    def _paint_rect(self, local: QRect) -> QRect:
+        if local.isEmpty():
+            return QRect()
+        return local.united(self._label_rect(local)).adjusted(-2, -2, 2, 2)
+
     def paintEvent(self, event) -> None:  # noqa: N802
         painter = QPainter(self)
-        painter.drawImage(0, 0, self._bg)
-        painter.fillRect(self.rect(), DIM_COLOR)
-
-        if self._origin is None or self._current is None:
-            painter.end()
-            return
-
-        local = normalize_selection(self._origin, self._current, self.rect())
+        painter.drawImage(0, 0, self._dimmed)
+        local = self._selection()
         if local.isEmpty():
             painter.end()
             return
 
-        painter.drawImage(local, self._bg, local)
+        painter.drawImage(local.topLeft(), self._desktop, local.translated(self._offset))
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(BORDER_COLOR, 1))
-        painter.drawRect(local.adjusted(0, 0, -1, -1))
+        painter.drawRect(QRectF(local).adjusted(0.5, 0.5, -0.5, -0.5))
         painter.setPen(QPen(BORDER_COLOR, 1, Qt.PenStyle.DashLine))
-        painter.drawRect(local.adjusted(2, 2, -3, -3))
+        painter.drawRect(QRectF(local).adjusted(2.5, 2.5, -2.5, -2.5))
 
-        label = f"{local.width()} × {local.height()}"
-        metrics = painter.fontMetrics()
-        box = metrics.boundingRect(label).adjusted(-6, -3, 6, 3)
-        anchor = QRect(local.left(), local.top() - box.height() - 4, box.width(), box.height())
-        if anchor.top() < 0:
-            anchor.moveTop(local.top() + 4)
-        painter.fillRect(anchor, LABEL_BG)
+        anchor = self._label_rect(local)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(LABEL_BG)
+        painter.drawRoundedRect(QRectF(anchor), 5, 5)
         painter.setPen(QColor("#ffffff"))
-        painter.drawText(anchor, Qt.AlignmentFlag.AlignCenter, label)
+        painter.drawText(anchor, Qt.AlignmentFlag.AlignCenter, f"{local.width()} × {local.height()}")
         painter.end()
 
 
@@ -135,10 +148,14 @@ class OverlayController(QObject):
 
         for screen in QGuiApplication.screens():
             geo = screen.geometry()
-            sub = desktop.copy(
-                QRect(geo.x() - rect.x(), geo.y() - rect.y(), geo.width(), geo.height())
-            )
-            overlay = SelectionOverlay(sub, geo)
+            offset = geo.topLeft() - rect.topLeft()
+            dimmed = QImage(geo.size(), QImage.Format.Format_RGB32)
+            dimmed.fill(Qt.GlobalColor.black)
+            painter = QPainter(dimmed)
+            painter.drawImage(QPoint(0, 0), desktop, QRect(offset, geo.size()))
+            painter.fillRect(dimmed.rect(), DIM_COLOR)
+            painter.end()
+            overlay = SelectionOverlay(desktop, offset, dimmed, geo)
             overlay.selected.connect(self._on_selected)
             overlay.cancelled.connect(self._on_cancelled)
             overlay.show()

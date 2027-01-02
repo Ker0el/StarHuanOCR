@@ -25,6 +25,7 @@ class Config:
     translation_enabled: bool = False
     deepseek_api_key: str = ""
     auto_translate: bool = False
+    qr_enabled: bool = True
 
 
 def load_config(path: Path = CONFIG_PATH) -> Config:

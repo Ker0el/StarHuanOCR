@@ -123,3 +123,27 @@ def test_qr_only_hides_translate_button(qtbot):
         OcrResult(text="", elapsed_ms=10, device="cpu", line_count=0, qr_texts=("https://example.com",))
     )
     assert pipe.window.translate_button.isHidden() is True
+
+
+def test_selection_passes_expanded_qr_fallback(qtbot, monkeypatch):
+    pipe = make_pipeline()
+    pipe.overlay.desktop = QImage(200, 100, QImage.Format.Format_RGB32)
+    pipe.overlay.desktop_rect = QRect(0, 0, 200, 100)
+    calls = []
+    monkeypatch.setattr(pipe.worker, "submit", lambda image, fb=None: calls.append((image, fb)))
+    pipe._on_selection(QRect(50, 30, 40, 20))
+    assert len(calls) == 1
+    image, fallback = calls[0]
+    assert fallback is not None
+    assert fallback.image.shape[:2] == (30, 60)
+    assert fallback.selection == (10.0, 5.0, 50.0, 25.0)
+
+
+def test_qr_disabled_skips_fallback(qtbot, monkeypatch):
+    pipe = make_pipeline(Config(qr_enabled=False))
+    pipe.overlay.desktop = QImage(200, 100, QImage.Format.Format_RGB32)
+    pipe.overlay.desktop_rect = QRect(0, 0, 200, 100)
+    calls = []
+    monkeypatch.setattr(pipe.worker, "submit", lambda image, fb=None: calls.append((image, fb)))
+    pipe._on_selection(QRect(50, 30, 40, 20))
+    assert calls and calls[0][1] is None

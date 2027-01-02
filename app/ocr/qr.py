@@ -9,6 +9,8 @@ import numpy as np
 MAX_SIDE = 1600
 SMALL_SIDE = 480
 
+Box = tuple[float, float, float, float]
+
 _wechat_detector = None
 _wechat_checked = False
 
@@ -48,30 +50,76 @@ def _get_wechat_detector():
     return _wechat_detector
 
 
-def _detect_wechat(bgr: np.ndarray) -> list[str]:
+def _bbox(points, width: int, height: int) -> Box:
+    try:
+        arr = np.asarray(points, dtype=float).reshape(-1, 2)
+        if arr.size:
+            return (
+                float(arr[:, 0].min()),
+                float(arr[:, 1].min()),
+                float(arr[:, 0].max()),
+                float(arr[:, 1].max()),
+            )
+    except (TypeError, ValueError):
+        pass
+    return 0.0, 0.0, float(width), float(height)
+
+
+def _scale_box(box: Box, factor: float) -> Box:
+    return tuple(value * factor for value in box)
+
+
+def _detect_wechat(bgr: np.ndarray) -> list[tuple[str, Box]]:
     detector = _get_wechat_detector()
     if detector is None:
         return []
     try:
-        texts, _points = detector.detectAndDecode(bgr)
+        texts, points = detector.detectAndDecode(bgr)
     except cv2.error:
         return []
-    return [str(text) for text in texts if text]
+    height, width = bgr.shape[:2]
+    result: list[tuple[str, Box]] = []
+    for index, text in enumerate(texts):
+        if not text:
+            continue
+        corners = points[index] if points is not None and index < len(points) else None
+        result.append((str(text), _bbox(corners, width, height)))
+    return result
 
 
-def _detect(gray: np.ndarray) -> list[str]:
+def _detect_std(gray: np.ndarray) -> list[tuple[str, Box]]:
     detector = cv2.QRCodeDetector()
     try:
-        ok, infos, _pts, _straight = detector.detectAndDecodeMulti(gray)
+        ok, infos, points, _straight = detector.detectAndDecodeMulti(gray)
     except cv2.error:
         return []
     if not ok:
         return []
-    return [str(info) for info in infos if info]
+    height, width = gray.shape[:2]
+    result: list[tuple[str, Box]] = []
+    for index, info in enumerate(infos):
+        if not info:
+            continue
+        corners = points[index] if points is not None and index < len(points) else None
+        result.append((str(info), _bbox(corners, width, height)))
+    return result
 
 
-def decode_qr(image: np.ndarray) -> list[str]:
-    """返回图片中所有二维码文本，保持出现顺序并去重。失败时返回空列表。"""
+def _has_candidate(gray: np.ndarray) -> bool:
+    """便宜的粗筛：标准定位器在正反灰度图上探测，避免对无码大图跑重型解码。"""
+    detector = cv2.QRCodeDetector()
+    for candidate in (gray, 255 - gray):
+        try:
+            ok, _points = detector.detect(candidate)
+        except cv2.error:
+            continue
+        if ok:
+            return True
+    return False
+
+
+def decode_qr_entries(image: np.ndarray) -> list[tuple[str, Box]]:
+    """返回 (文本, 外接框) 列表，坐标对应传入图片的像素；去重并保持顺序。"""
     if image is None or getattr(image, "size", 0) == 0:
         return []
     try:
@@ -87,29 +135,53 @@ def decode_qr(image: np.ndarray) -> list[str]:
         size = (max(1, int(width * scale)), max(1, int(height * scale)))
         gray = cv2.resize(gray, size, interpolation=cv2.INTER_AREA)
         bgr = cv2.resize(bgr, size, interpolation=cv2.INTER_AREA)
+    small = max(gray.shape[:2]) <= SMALL_SIDE
     try:
-        found = _detect_wechat(bgr)
-        if not found:
-            found = _detect(gray)
-        if not found:
-            # 分辨率太低时放大再试一次；二维码识别对缩放不敏感
-            factor = 2.0 if max(gray.shape[:2]) <= SMALL_SIDE else 1.5
-            up = cv2.resize(gray, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
-            found = _detect(up)
-            if not found:
-                up_bgr = cv2.resize(bgr, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
-                found = _detect_wechat(up_bgr)
+        if small or _has_candidate(gray):
+            entries = _detect_wechat(bgr) or _detect_std(gray)
+        else:
+            entries = []
+        if not entries and small:
+            factor = 2.0
+            up_gray = cv2.resize(gray, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+            up_bgr = cv2.resize(bgr, None, fx=factor, fy=factor, interpolation=cv2.INTER_CUBIC)
+            entries = _detect_wechat(up_bgr) or _detect_std(up_gray)
+            if entries:
+                entries = [(text, _scale_box(box, factor)) for text, box in entries]
     except cv2.error:
         return []
 
+    inverse = 1.0 / scale
     seen: set[str] = set()
-    result: list[str] = []
-    for value in found:
-        value = value.strip()
-        if value and value not in seen:
-            seen.add(value)
-            result.append(value)
+    result: list[tuple[str, Box]] = []
+    for text, box in entries:
+        value = text.strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append((value, _scale_box(box, inverse)))
     return result
+
+
+def decode_qr(image: np.ndarray) -> list[str]:
+    """返回图片中所有二维码文本，保持出现顺序并去重。失败时返回空列表。"""
+    return [text for text, _box in decode_qr_entries(image)]
+
+
+def overlaps_selection(box: Box, selection: Box) -> bool:
+    x0, y0, x1, y1 = box
+    sx0, sy0, sx1, sy1 = selection
+    if x1 <= x0 or y1 <= y0:
+        return False
+    center_x, center_y = (x0 + x1) / 2, (y0 + y1) / 2
+    if sx0 <= center_x <= sx1 and sy0 <= center_y <= sy1:
+        return True
+    ix0, iy0 = max(x0, sx0), max(y0, sy0)
+    ix1, iy1 = min(x1, sx1), min(y1, sy1)
+    if ix1 <= ix0 or iy1 <= iy0:
+        return False
+    overlap = (ix1 - ix0) * (iy1 - iy0)
+    return overlap >= 0.5 * (x1 - x0) * (y1 - y0)
 
 
 def as_link(text: str) -> str | None:

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -53,6 +54,7 @@ QFrame#group { background: rgba(255,255,255,8); border: 1px solid rgba(255,255,2
                border-radius: 8px; }
 QLabel { color: #e8e8e8; }
 QLabel#hint { color: #9a9a9a; font-size: 11px; }
+QLabel#error { color: #ff6b6b; font-size: 11px; }
 QLineEdit { background: rgba(0,0,0,90); color: #f2f2f2; border: 1px solid rgba(255,255,255,30);
             border-radius: 6px; padding: 4px 8px; }
 QComboBox { background: rgba(0,0,0,90); color: #f2f2f2; border: 1px solid rgba(255,255,255,30);
@@ -103,6 +105,7 @@ class HotkeyEdit(QLineEdit):
 class SettingsWindow(QWidget):
     changed = Signal(object)
     hotkey_rejected = Signal(str)
+    update_check_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__(None, Qt.WindowType.Window)
@@ -116,10 +119,15 @@ class SettingsWindow(QWidget):
         self.hotkey_edit.recorded.connect(self._apply_hotkey_text)
         self.hotkey_hint = QLabel("支持任意按键与组合键；裸键会接管该键，影响正常输入")
         self.hotkey_hint.setObjectName("hint")
+        self.hotkey_error = QLabel("")
+        self.hotkey_error.setObjectName("error")
+        self.hotkey_error.setWordWrap(True)
+        self.hotkey_error.setVisible(False)
 
         self.auto_copy_switch = make_switch()
         self.show_result_switch = make_switch()
         self.prefer_gpu_switch = make_switch()
+        self.qr_switch = make_switch()
         self.autostart_switch = make_switch()
         self.update_switch = make_switch()
 
@@ -158,11 +166,37 @@ class SettingsWindow(QWidget):
         self.device_label = QLabel("CPU")
         self.version_label = QLabel(f"{APP_NAME} v{APP_VERSION}")
         self.version_label.setObjectName("hint")
+        self.homepage_label = QLabel(
+            '<a href="https://github.com/Ker0el/StarHuanOCR" '
+            'style="color:#4cc2ff; text-decoration:none;">github.com/Ker0el/StarHuanOCR</a>'
+        )
+        self.homepage_label.setTextFormat(Qt.TextFormat.RichText)
+        self.homepage_label.setOpenExternalLinks(True)
+        self.homepage_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_button = QPushButton("检查更新")
+        self.update_button.setMaximumWidth(120)
+        self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_button.setStyleSheet(
+            "QPushButton { background: rgba(76,194,255,28); color: #cdefff;"
+            " border: 1px solid rgba(76,194,255,70); border-radius: 6px;"
+            " padding: 4px 14px; }"
+            "QPushButton:hover { background: rgba(76,194,255,50); }"
+        )
+        self.update_button.clicked.connect(self.update_check_requested)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 16, 16, 16)
         root.setSpacing(12)
-        root.addWidget(self._group("快捷键", [("截图并识别", self.hotkey_edit), ("", self.hotkey_hint)]))
+        root.addWidget(
+            self._group(
+                "快捷键",
+                [
+                    ("截图并识别", self.hotkey_edit),
+                    ("", self.hotkey_hint),
+                    ("", self.hotkey_error),
+                ],
+            )
+        )
         root.addWidget(
             self._group(
                 "行为",
@@ -186,6 +220,7 @@ class SettingsWindow(QWidget):
                 "识别",
                 [
                     ("优先使用 GPU", self.prefer_gpu_switch),
+                    ("识别二维码", self.qr_switch),
                     ("识别精度", self.precision_combo),
                     ("当前设备", self.device_label),
                 ],
@@ -196,8 +231,17 @@ class SettingsWindow(QWidget):
                 "通用",
                 [
                     ("开机自启", self.autostart_switch),
-                    ("检查更新", self.update_switch),
+                    ("自动检查更新", self.update_switch),
+                ],
+            )
+        )
+        root.addWidget(
+            self._group(
+                "关于",
+                [
                     ("版本", self.version_label),
+                    ("项目主页", self.homepage_label),
+                    ("更新", self.update_button),
                 ],
             )
         )
@@ -215,6 +259,7 @@ class SettingsWindow(QWidget):
         self.auto_copy_switch.checkedChanged.connect(lambda v: self._update(auto_copy=v))
         self.show_result_switch.checkedChanged.connect(lambda v: self._update(show_result=v))
         self.prefer_gpu_switch.checkedChanged.connect(lambda v: self._update(prefer_gpu=v))
+        self.qr_switch.checkedChanged.connect(lambda v: self._update(qr_enabled=v))
         self.autostart_switch.checkedChanged.connect(self._on_autostart)
         self.update_switch.checkedChanged.connect(lambda v: self._update(check_updates=v))
         self.translation_switch.checkedChanged.connect(self._on_translation_toggled)
@@ -236,6 +281,7 @@ class SettingsWindow(QWidget):
             self.auto_copy_switch,
             self.show_result_switch,
             self.prefer_gpu_switch,
+            self.qr_switch,
             self.autostart_switch,
             self.update_switch,
             self.precision_combo,
@@ -246,6 +292,7 @@ class SettingsWindow(QWidget):
         self.auto_copy_switch.setChecked(settings.auto_copy)
         self.show_result_switch.setChecked(settings.show_result)
         self.prefer_gpu_switch.setChecked(settings.prefer_gpu)
+        self.qr_switch.setChecked(settings.qr_enabled)
         self.autostart_switch.setChecked(settings.autostart)
         self.update_switch.setChecked(settings.check_updates)
         self.translation_switch.setChecked(settings.translation_enabled)
@@ -257,16 +304,32 @@ class SettingsWindow(QWidget):
             widget.blockSignals(False)
         self.translation_details.setVisible(settings.translation_enabled)
         self.device_label.setText(device_label_text(device, settings.prefer_gpu))
+        self.clear_hotkey_error()
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def show_hotkey_error(self, message: str, revert_to: str | None = None) -> None:
+        if revert_to is not None:
+            self.hotkey_edit.blockSignals(True)
+            self.hotkey_edit.setText(revert_to)
+            self.hotkey_edit.blockSignals(False)
+            self._config = replace(self._config, hotkey=revert_to)
+        self.hotkey_error.setText(message)
+        self.hotkey_error.setVisible(True)
+
+    def clear_hotkey_error(self) -> None:
+        self.hotkey_error.clear()
+        self.hotkey_error.setVisible(False)
 
     def _apply_hotkey_text(self, text: str) -> None:
         try:
             parse_hotkey(text)
         except ValueError as exc:
+            self.show_hotkey_error(str(exc))
             self.hotkey_rejected.emit(str(exc))
             return
+        self.clear_hotkey_error()
         self.hotkey_edit.setText(text)
         self._update(hotkey=text)
 

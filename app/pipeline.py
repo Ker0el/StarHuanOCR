@@ -1,12 +1,12 @@
 """主流程：热键 → 框选 → 识别 → 复制 / 弹窗。"""
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QRect, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 
 from app.capture import crop_to_numpy
 from app.config import Config
-from app.ocr.engine import OcrResult
+from app.ocr.engine import OcrResult, QrFallback
 from app.overlay import OverlayController
 
 CHIP_DELAY_MS = 150
@@ -77,9 +77,31 @@ class Pipeline(QObject):
         image = crop_to_numpy(desktop, local)
         if image.size == 0:
             return
-        self._begin_ocr(image, rect)
+        self._begin_ocr(image, rect, self._qr_fallback(desktop, local))
 
-    def _begin_ocr(self, image, rect: QRect) -> None:
+    def _qr_fallback(self, desktop, local: QRect) -> QrFallback | None:
+        if not getattr(self.config, "qr_enabled", True):
+            return None
+        margin_x = max(1, round(local.width() * 0.25))
+        margin_y = max(1, round(local.height() * 0.25))
+        bounds = QRect(QPoint(0, 0), desktop.size())
+        expanded = QRect(
+            local.x() - margin_x,
+            local.y() - margin_y,
+            local.width() + 2 * margin_x,
+            local.height() + 2 * margin_y,
+        ).intersected(bounds)
+        if expanded == local:
+            return None
+        expanded_image = crop_to_numpy(desktop, expanded)
+        if expanded_image.size == 0:
+            return None
+        x0 = local.x() - expanded.x()
+        y0 = local.y() - expanded.y()
+        selection = (float(x0), float(y0), float(x0 + local.width()), float(y0 + local.height()))
+        return QrFallback(expanded_image, selection)
+
+    def _begin_ocr(self, image, rect: QRect, qr_fallback: QrFallback | None = None) -> None:
         if getattr(self.worker, "is_failed", False):
             self.status_changed.emit("OCR 引擎不可用。")
             return
@@ -91,7 +113,7 @@ class Pipeline(QObject):
         self._chip_timer.setSingleShot(True)
         self._chip_timer.timeout.connect(lambda: self.chip.show_at(self._anchor))
         self._chip_timer.start(CHIP_DELAY_MS)
-        self.worker.submit(image)
+        self.worker.submit(image, qr_fallback)
 
     # --- 结果 ---
     def _on_result(self, result: OcrResult) -> None:

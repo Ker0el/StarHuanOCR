@@ -106,7 +106,7 @@ def main() -> int:
     if getattr(sys, "frozen", False):
         sync_autostart(config.autostart)
 
-    worker = OcrWorker(lambda: build_engine(config))
+    worker = OcrWorker(lambda: build_engine(config), qr_enabled=config.qr_enabled)
     overlay = OverlayController()
     window = ResultWindow()
     chip = LoadingChip()
@@ -130,18 +130,27 @@ def main() -> int:
     def on_settings_changed(updated) -> None:
         if updated.hotkey != config.hotkey:
             previous = config.hotkey
-            if hotkey.register(updated.hotkey):
-                config.hotkey = updated.hotkey
+            attempted = updated.hotkey
+            if hotkey.register(attempted):
+                config.hotkey = attempted
+                settings_window.clear_hotkey_error()
             else:
                 hotkey.register(previous)
                 updated.hotkey = previous
-                tray.notify(APP_NAME, f"快捷键 {updated.hotkey} 被占用，已保留原键。")
+                message = f"快捷键 {attempted} 被占用，已保留原键 {previous}。"
+                settings_window.show_hotkey_error(message, revert_to=previous)
+                tray.notify(APP_NAME, message)
             tray.set_hotkey_text(config.hotkey)
+
+        config.qr_enabled = updated.qr_enabled
+        pipeline.worker.set_qr_enabled(config.qr_enabled)
 
         if updated.precision != config.precision or updated.prefer_gpu != config.prefer_gpu:
             config.precision = updated.precision
             config.prefer_gpu = updated.prefer_gpu
-            pipeline.replace_worker(OcrWorker(lambda: build_engine(config)))
+            pipeline.replace_worker(
+                OcrWorker(lambda: build_engine(config), qr_enabled=config.qr_enabled)
+            )
             tray.notify(APP_NAME, "识别引擎已按新设置重启。", 2000)
 
         config.auto_copy = updated.auto_copy
@@ -156,12 +165,12 @@ def main() -> int:
     settings_window.hotkey_rejected.connect(lambda msg: tray.notify(APP_NAME, f"快捷键无效：{msg}"))
     tray.settings_requested.connect(open_settings)
 
-    tray.update_requested.connect(
-        lambda: (
-            tray.notify(APP_NAME, "正在检查更新…", 1500),
-            checker.check_async(APP_VERSION),
-        )
-    )
+    def check_updates_now() -> None:
+        tray.notify(APP_NAME, "正在检查更新…", 1500)
+        checker.check_async(APP_VERSION)
+
+    tray.update_requested.connect(check_updates_now)
+    settings_window.update_check_requested.connect(check_updates_now)
     tray.capture_requested.connect(pipeline.trigger_capture)
     tray.quit_requested.connect(app.quit)
     instance.activated.connect(pipeline.trigger_capture)

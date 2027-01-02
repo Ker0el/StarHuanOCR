@@ -208,3 +208,20 @@ def test_show_result_link_qr_uses_detected_prefix(qtbot):
     assert w.qr_labels[0].text() == (
         '<a href="https://example.com" style="color: #7fd7ff;">已检测到二维码</a>'
     )
+
+
+def test_window_height_grows_with_more_text(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    w.show_result("一行", QRect(0, 0, 10, 10))
+    short_height = w.height()
+    w.show_result("\n".join(f"第{i}行" for i in range(8)), QRect(0, 0, 10, 10))
+    assert w.height() > short_height
+    assert w.height() <= 360
+
+
+def test_scrollbars_styled_dark(qtbot):
+    w = ResultWindow()
+    qtbot.addWidget(w)
+    assert "QScrollBar" in w.text_edit.styleSheet()
+    assert "QScrollBar" in w.translation_view.styleSheet()

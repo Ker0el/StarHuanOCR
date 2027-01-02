@@ -45,3 +45,10 @@ def test_translation_defaults_and_roundtrip(tmp_path):
     assert loaded.translation_enabled is True
     assert loaded.deepseek_api_key == "sk-abc"
     assert loaded.auto_translate is True
+
+
+def test_qr_enabled_defaults_true_and_roundtrips(tmp_path):
+    assert load_config(tmp_path / "none.json").qr_enabled is True
+    p = tmp_path / "c.json"
+    save_config(Config(qr_enabled=False), p)
+    assert load_config(p).qr_enabled is False

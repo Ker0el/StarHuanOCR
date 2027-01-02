@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from app.ocr.qr import as_link, decode_qr
+from app.ocr.qr import as_link, decode_qr, decode_qr_entries, overlaps_selection
 
 
 def _qr_image(url: str, size: int = 240, pad: int = 30) -> np.ndarray:
@@ -125,3 +125,25 @@ def test_decode_qr_handles_inverted_colors():
     url = "https://example.com/inverted"
     image = _qr_image(url)
     assert decode_qr(255 - image) == [url]
+
+
+def test_decode_qr_entries_returns_boxes():
+    url = "https://example.com/boxed"
+    entries = decode_qr_entries(_qr_image(url))
+    assert [text for text, _box in entries] == [url]
+    x0, y0, x1, y1 = entries[0][1]
+    assert 0 <= x0 < x1 <= 300
+    assert 0 <= y0 < y1 <= 300
+
+
+def test_overlaps_selection_accepts_center_inside():
+    assert overlaps_selection((100, 100, 200, 200), (150, 150, 400, 400)) is True
+
+
+def test_overlaps_selection_accepts_mostly_covered():
+    assert overlaps_selection((100, 100, 200, 200), (90, 100, 170, 200)) is True
+
+
+def test_overlaps_selection_rejects_neighbor_qr():
+    assert overlaps_selection((100, 100, 200, 200), (0, 0, 90, 90)) is False
+    assert overlaps_selection((100, 100, 200, 200), (210, 100, 400, 200)) is False

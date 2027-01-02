@@ -1,7 +1,7 @@
 """OCR 引擎封装：设备探测、模型档位、单线程工作队列。"""
 from __future__ import annotations
 
-import queue
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +11,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QThread, Signal
 
 from app.ocr.layout import boxes_to_text
-from app.ocr.qr import decode_qr
+from app.ocr.qr import Box, decode_qr, decode_qr_entries, overlaps_selection
 
 DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
 
@@ -31,6 +31,28 @@ class OcrResult:
     device: str
     line_count: int
     qr_texts: tuple[str, ...] = ()
+
+
+@dataclass
+class QrFallback:
+    image: np.ndarray
+    selection: Box
+
+
+def _recognize_qr(image: np.ndarray, detect_qr: bool, qr_fallback: QrFallback | None) -> tuple[str, ...]:
+    if not detect_qr:
+        return ()
+    try:
+        texts = decode_qr(image)
+        if not texts and qr_fallback is not None:
+            texts = [
+                text
+                for text, box in decode_qr_entries(qr_fallback.image)
+                if overlaps_selection(box, qr_fallback.selection)
+            ]
+    except Exception:
+        return ()
+    return tuple(texts)
 
 
 def choose_device(prefer_gpu: bool, available: Sequence[str]) -> str:
@@ -104,7 +126,12 @@ class OcrEngine:
         except Exception:
             pass
 
-    def recognize(self, image: np.ndarray) -> OcrResult:
+    def recognize(
+        self,
+        image: np.ndarray,
+        detect_qr: bool = True,
+        qr_fallback: QrFallback | None = None,
+    ) -> OcrResult:
         start = time.perf_counter()
         raw = self._engine(image)
         elapsed_ms = int((time.perf_counter() - start) * 1000)
@@ -120,10 +147,7 @@ class OcrEngine:
             (box, txt, float(scores[i]) if i < len(scores) else 1.0)
             for i, (box, txt) in enumerate(zip(boxes, txts))
         ]
-        try:
-            qr_texts = tuple(decode_qr(image))
-        except Exception:
-            qr_texts = ()
+        qr_texts = _recognize_qr(image, detect_qr, qr_fallback)
         return OcrResult(
             text=boxes_to_text(items),
             elapsed_ms=elapsed_ms,
@@ -141,14 +165,31 @@ class _OcrThread(QThread):
     def __init__(self, factory: Callable[[], OcrEngine]) -> None:
         super().__init__()
         self._factory = factory
-        self._queue: queue.Queue = queue.Queue()
+        self._cond = threading.Condition()
+        self._task: tuple[np.ndarray, QrFallback | None] | None = None
+        self._stopped = False
+        self.qr_enabled = True
         self.label = ""
 
-    def submit(self, image: np.ndarray) -> None:
-        self._queue.put(image)
+    def submit(self, image: np.ndarray, qr_fallback: QrFallback | None = None) -> None:
+        with self._cond:
+            # 只保留最新一张待识别图，旧任务在开始前就被顶掉
+            self._task = (image, qr_fallback)
+            self._cond.notify()
 
     def stop(self) -> None:
-        self._queue.put(None)
+        with self._cond:
+            self._stopped = True
+            self._cond.notify()
+
+    def _next_task(self) -> tuple[np.ndarray, QrFallback | None] | None:
+        with self._cond:
+            while self._task is None and not self._stopped:
+                self._cond.wait()
+            if self._stopped:
+                return None
+            task, self._task = self._task, None
+            return task
 
     def run(self) -> None:  # noqa: D102
         try:
@@ -161,11 +202,15 @@ class _OcrThread(QThread):
             return
 
         while True:
-            image = self._queue.get()
-            if image is None:
+            task = self._next_task()
+            if task is None:
                 return
+            image, qr_fallback = task
             try:
-                self.result_ready.emit(engine.recognize(image))
+                result = engine.recognize(
+                    image, detect_qr=self.qr_enabled, qr_fallback=qr_fallback
+                )
+                self.result_ready.emit(result)
             except Exception as exc:
                 self.error.emit(f"识别失败：{exc}")
 
@@ -177,9 +222,15 @@ class OcrWorker(QObject):
     failed = Signal(str)
     ready = Signal(str)
 
-    def __init__(self, factory: Callable[[], OcrEngine], parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        factory: Callable[[], OcrEngine],
+        parent: QObject | None = None,
+        qr_enabled: bool = True,
+    ) -> None:
         super().__init__(parent)
         self._thread = _OcrThread(factory)
+        self._thread.qr_enabled = qr_enabled
         self._thread.result_ready.connect(self.finished)
         self._thread.error.connect(self._on_error)
         self._thread.ready.connect(self._on_ready)
@@ -210,10 +261,13 @@ class OcrWorker(QObject):
     def start(self) -> None:
         self._thread.start()
 
-    def submit(self, image: np.ndarray) -> None:
+    def set_qr_enabled(self, enabled: bool) -> None:
+        self._thread.qr_enabled = bool(enabled)
+
+    def submit(self, image: np.ndarray, qr_fallback: QrFallback | None = None) -> None:
         if self._failed:
             return
-        self._thread.submit(image)
+        self._thread.submit(image, qr_fallback)
 
     def stop(self) -> None:
         self._thread.stop()

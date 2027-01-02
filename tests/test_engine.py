@@ -40,7 +40,10 @@ def test_engine_raises_clear_error_when_models_missing(tmp_path):
 
 def test_engine_disables_text_direction_classifier(qapp):
     """不做方向分类：关掉可避免运行时下载 cls 模型，也让离线包可识别。"""
-    from app.ocr.engine import DEFAULT_MODELS_DIR
+    from app.ocr.engine import DEFAULT_MODELS_DIR, MODEL_FILES
 
+    det, rec = MODEL_FILES["small"]
+    if not (DEFAULT_MODELS_DIR / det).exists() or not (DEFAULT_MODELS_DIR / rec).exists():
+        pytest.skip("缺少 OCR 模型文件")
     engine = OcrEngine(DEFAULT_MODELS_DIR, device="cpu", tier="small")
     assert engine._engine.cfg["Global"]["use_cls"] is False

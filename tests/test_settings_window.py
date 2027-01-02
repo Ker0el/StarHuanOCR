@@ -120,3 +120,51 @@ def test_api_key_apply_link_points_to_deepseek_console(qtbot):
     qtbot.addWidget(w)
     assert "https://platform.deepseek.com/api_keys" in w.api_key_link.text()
     assert w.api_key_link.openExternalLinks() is True
+
+
+def test_qr_switch_follows_config_and_saves(qtbot, monkeypatch):
+    from app.ui import settings_window as module
+
+    saved = []
+    real_update = module.SettingsWindow._update
+
+    w = module.SettingsWindow()
+    qtbot.addWidget(w)
+    monkeypatch.setattr(module, "save_config", lambda cfg, *a, **k: saved.append(cfg))
+    w.open(Config(qr_enabled=False), "cpu")
+    assert w.qr_switch.isChecked() is False
+    w.qr_switch.setChecked(True)
+    assert saved and saved[-1].qr_enabled is True
+
+
+def test_about_group_has_version_homepage_and_update_button(qtbot):
+    w = SettingsWindow()
+    qtbot.addWidget(w)
+    w.open(Config(), "cpu")
+    assert "v" in w.version_label.text()
+    assert "github.com/Ker0el/StarHuanOCR" in w.homepage_label.text()
+    calls = []
+    w.update_check_requested.connect(lambda: calls.append(1))
+    w.update_button.click()
+    assert calls == [1]
+
+
+def test_hotkey_conflict_reverts_and_shows_inline_error(qtbot):
+    w = SettingsWindow()
+    qtbot.addWidget(w)
+    w.open(Config(hotkey="F1"), "cpu")
+    assert w.hotkey_error.isHidden() is True
+    w.show_hotkey_error("快捷键 F2 被占用，已保留原键 F1。", revert_to="F1")
+    assert w.hotkey_error.isVisible() is True
+    assert "被占用" in w.hotkey_error.text()
+    assert w.hotkey_edit.text() == "F1"
+    w.clear_hotkey_error()
+    assert w.hotkey_error.isHidden() is True
+
+
+def test_invalid_hotkey_text_shows_inline_error(qtbot):
+    w = SettingsWindow()
+    qtbot.addWidget(w)
+    w.open(Config(hotkey="F1"), "cpu")
+    w._apply_hotkey_text("NotAKey")
+    assert w.hotkey_error.isHidden() is False

@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -22,12 +23,33 @@ from app.ui.theme import enable_acrylic
 
 WINDOW_WIDTH = 560
 WINDOW_HEIGHT = 240
+MIN_WINDOW_HEIGHT = 140
+MAX_WINDOW_HEIGHT = 360
+BASE_HEIGHT = 128
+LINE_HEIGHT = 22
+CHARS_PER_LINE = 34
 GAP = 8
 BACKGROUND = QColor(32, 32, 32, 235)
 BORDER = QColor(255, 255, 255, 28)
 ACCENT = QColor("#4cc2ff")
 COPIED_HINT = "√ 已复制到剪贴板"
 COPIED_COLOR = "#4ade80"
+SCROLLBAR_STYLE = (
+    "QScrollBar:vertical { background: transparent; width: 8px; margin: 2px; }"
+    "QScrollBar::handle:vertical { background: rgba(255,255,255,55); border-radius: 3px;"
+    " min-height: 24px; }"
+    "QScrollBar::handle:vertical:hover { background: rgba(255,255,255,90); }"
+    "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
+    "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"
+    "QScrollBar:horizontal { height: 0px; }"
+)
+
+
+def _target_height(text: str) -> int:
+    lines = text.count("\n") + 1 if text else 1
+    chars_lines = (len(text) + CHARS_PER_LINE - 1) // CHARS_PER_LINE if text else 1
+    rows = max(lines, chars_lines)
+    return max(MIN_WINDOW_HEIGHT, min(MAX_WINDOW_HEIGHT, BASE_HEIGHT + rows * LINE_HEIGHT))
 
 
 def _clamp_position(x: int, y: int, w: int, h: int, avail: QRect) -> tuple[int, int]:
@@ -50,6 +72,7 @@ class ResultWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setWindowTitle("星幻OCR")
         self.setWindowIcon(load_icon())
+        self._content_height = WINDOW_HEIGHT
 
         self.text_edit = QPlainTextEdit()
         from app.ui.fonts import RESULT_TEXT_SIZE, load_app_font
@@ -59,6 +82,7 @@ class ResultWindow(QWidget):
         self.text_edit.setStyleSheet(
             "QPlainTextEdit { background: rgba(0,0,0,90); color: #f2f2f2;"
             " border: 1px solid rgba(255,255,255,30); border-radius: 8px; padding: 8px; }"
+            + SCROLLBAR_STYLE
         )
 
         self.translation_view = QPlainTextEdit()
@@ -68,6 +92,7 @@ class ResultWindow(QWidget):
         self.translation_view.setStyleSheet(
             "QPlainTextEdit { background: rgba(74,222,128,18); color: #c8f7d8;"
             " border: 1px solid rgba(74,222,128,60); border-radius: 8px; padding: 6px; }"
+            + SCROLLBAR_STYLE
         )
         self.translation_view.setVisible(False)
 
@@ -128,6 +153,7 @@ class ResultWindow(QWidget):
         qr_items = [item for item in qr_texts if item and item.strip()]
         display = text if text.strip() else "\n".join(item.strip() for item in qr_items)
         self.text_edit.setPlainText(display)
+        self._content_height = _target_height(display)
         self._set_qr_items(qr_items)
         self.copy_button.setText("复制")
         self.copied_label.setVisible(copied)
@@ -164,10 +190,21 @@ class ResultWindow(QWidget):
                 label.setTextFormat(Qt.TextFormat.RichText)
                 label.setOpenExternalLinks(True)
                 label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+                label.setStyleSheet(
+                    "QLabel { background: rgba(76,194,255,26);"
+                    " border: 1px solid rgba(76,194,255,70); border-radius: 10px;"
+                    " padding: 3px 10px; }"
+                )
+                label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
             else:
                 label = QLabel("已检测到二维码")
                 label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-                label.setStyleSheet("color: #f2f2f2; background: transparent;")
+                label.setStyleSheet(
+                    "color: #f2f2f2; background: rgba(255,255,255,14);"
+                    " border: 1px solid rgba(255,255,255,40); border-radius: 10px;"
+                    " padding: 3px 10px;"
+                )
+                label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
             label.setWordWrap(True)
             label.setFont(QFont(load_app_font(), 12))
             self.qr_layout.addWidget(label)
@@ -188,7 +225,7 @@ class ResultWindow(QWidget):
         screen = QGuiApplication.screenAt(anchor.center()) or QGuiApplication.primaryScreen()
         avail = screen.availableGeometry()
         width = min(WINDOW_WIDTH, max(320, anchor.width()))
-        height = WINDOW_HEIGHT
+        height = self._content_height
         x = anchor.center().x() - width // 2
         y = anchor.bottom() + GAP
         if y + height > avail.bottom():
