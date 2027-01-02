@@ -158,9 +158,8 @@ class ResultWindow(QWidget):
             link = as_link(value)
             if link is not None:
                 href = html.escape(link, quote=True)
-                shown = html.escape(value)
                 label = QLabel(
-                    f'已检测到二维码：<a href="{href}" style="color: #7fd7ff;">{shown}</a>'
+                    f'<a href="{href}" style="color: #7fd7ff;">已检测到二维码</a>'
                 )
                 label.setTextFormat(Qt.TextFormat.RichText)
                 label.setOpenExternalLinks(True)

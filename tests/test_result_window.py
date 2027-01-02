@@ -205,4 +205,6 @@ def test_show_result_link_qr_uses_detected_prefix(qtbot):
     w = ResultWindow()
     qtbot.addWidget(w)
     w.show_result("", QRect(0, 0, 10, 10), qr_texts=("https://example.com",))
-    assert w.qr_labels[0].text().startswith("已检测到二维码")
+    assert w.qr_labels[0].text() == (
+        '<a href="https://example.com" style="color: #7fd7ff;">已检测到二维码</a>'
+    )
