@@ -3,6 +3,6 @@ PySide6-Fluent-Widgets==1.11.3
 rapidocr==3.10.0
 onnxruntime==1.31.1
 numpy
-opencv-python-headless
+opencv-contrib-python-headless==5.1.0.95
 pytest
 pytest-qt

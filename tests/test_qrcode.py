@@ -55,3 +55,73 @@ def test_as_link_accepts_urls(value, expected):
 @pytest.mark.parametrize("value", ["", "你好世界", "ftp://example.com", "http://", "https:///x"])
 def test_as_link_rejects_non_links(value):
     assert as_link(value) is None
+
+
+def _qr_matrix(url: str, level: int) -> np.ndarray:
+    cv2 = pytest.importorskip("cv2")
+    if not hasattr(cv2, "QRCodeEncoder"):
+        pytest.skip("当前 OpenCV 不支持生成测试二维码")
+    params = cv2.QRCodeEncoder_Params()
+    params.correction_level = level
+    code = cv2.QRCodeEncoder.create(params).encode(url)
+    return cv2.copyMakeBorder(code, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
+
+
+def test_decode_qr_handles_dot_style_modules():
+    cv2 = pytest.importorskip("cv2")
+    url = "https://example.com/dot-style"
+    code = _qr_matrix(url, cv2.QRCodeEncoder_CORRECT_LEVEL_M)
+    rows, cols = code.shape
+    size = 240
+    scale_x, scale_y = size / cols, size / rows
+
+    def in_finder(y: int, x: int) -> bool:
+        return (
+            (4 <= y < 11 and 4 <= x < 11)
+            or (4 <= y < 11 and cols - 11 <= x < cols - 4)
+            or (rows - 11 <= y < rows - 4 and 4 <= x < 11)
+        )
+
+    dots = np.full((size, size), 255, dtype=np.uint8)
+    for y in range(rows):
+        for x in range(cols):
+            if code[y, x] < 128:
+                if in_finder(y, x):
+                    cv2.rectangle(
+                        dots,
+                        (int(x * scale_x) + 1, int(y * scale_y) + 1),
+                        (int((x + 1) * scale_x) - 1, int((y + 1) * scale_y) - 1),
+                        0,
+                        -1,
+                    )
+                else:
+                    cv2.circle(
+                        dots,
+                        (int((x + 0.5) * scale_x), int((y + 0.5) * scale_y)),
+                        int(min(scale_x, scale_y) * 0.42),
+                        0,
+                        -1,
+                    )
+    canvas = np.full((size + 60, size + 60, 3), 245, dtype=np.uint8)
+    canvas[30 : 30 + size, 30 : 30 + size] = dots[:, :, None]
+    assert decode_qr(canvas) == [url]
+
+
+def test_decode_qr_handles_center_logo():
+    cv2 = pytest.importorskip("cv2")
+    url = "https://example.com/with-logo"
+    code = _qr_matrix(url, cv2.QRCodeEncoder_CORRECT_LEVEL_H)
+    size = 240
+    scaled = cv2.resize(code, (size, size), interpolation=cv2.INTER_NEAREST)
+    canvas = np.full((size + 60, size + 60, 3), 245, dtype=np.uint8)
+    canvas[30 : 30 + size, 30 : 30 + size] = scaled[:, :, None]
+    center = (canvas.shape[0] // 2, canvas.shape[1] // 2)
+    r = 18
+    canvas[center[0] - r : center[0] + r, center[1] - r : center[1] + r] = (40, 160, 60)
+    assert decode_qr(canvas) == [url]
+
+
+def test_decode_qr_handles_inverted_colors():
+    url = "https://example.com/inverted"
+    image = _qr_image(url)
+    assert decode_qr(255 - image) == [url]
