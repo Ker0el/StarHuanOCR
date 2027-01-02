@@ -8,6 +8,8 @@
 
 Windows 截图 OCR 工具 · 中文离线识别 · 免费开源
 
+<br>
+
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0078D4.svg)](#系统要求)
 [![Python](https://img.shields.io/badge/python-3.12-3776AB.svg)](#从源码运行)
@@ -26,14 +28,10 @@ Windows 截图 OCR 工具 · 中文离线识别 · 免费开源
 
 识别全部在**本机离线**完成：内置 PaddleOCR 的 PP-OCRv6 模型，用 ONNX Runtime 推理，不传图、不联网、不排队。
 
-<div align="center">
-  <img src="docs/images/settings-v0.1.3.png" width="420" alt="设置界面">
-</div>
-
 ## 特性
 
-| | |
-|---|---|
+| 特性 | 说明 |
+|:---:|---|
 | ⚡ **按完就出** | 蒙层约 120 ms 出现；框选松手到文字出现，GPU 上约 0.1 秒，CPU 上约 0.2–1.5 秒 |
 | 🎯 **PP-OCRv6 精度** | 屏幕文字识别准确率 79.7%（small）/ 82.5%（medium），比上一代 PP-OCRv5 高 11–22 个百分点 |
 | 🖥️ **GPU 优先** | 自动探测 CUDA / DirectML / CPU，笔记本核显和 N 卡都能加速，无需安装 CUDA |
@@ -89,13 +87,17 @@ F1  →  屏幕变暗  →  拖拽框选  →  松手  →  文字已在剪贴�
 | 识别 | 优先使用 GPU / 识别精度 | 开 / 自动 |
 | 通用 | 开机自启 / 检查更新 | 开 / 开 |
 
+<div align="center">
+  <img src="docs/images/settings-v0.1.3.png" width="420" alt="设置界面">
+</div>
+
 **识别精度**：`自动` 会在 GPU 上选 medium（更准）、CPU 上选 small（更快）；也可以手动锁定。两档模型都在安装包里，切换不需要下载。
 
 **翻译**：开启后，结果窗口会多一个「翻译」按钮。接口用的是 DeepSeek 官方 `https://api.deepseek.com/chat/completions`，Key 只存在本机 `%APPDATA%\StarHuanOCR\config.json`。
 
 ## 与其它截图 OCR 的差别
 
-| | 星幻OCR | 典型截图 OCR |
+| 对比项 | 星幻OCR | 典型截图 OCR |
 |---|---|---|
 | 识别模型 | PP-OCRv6（2026） | PP-OCRv3/v4 一代 |
 | 推理引擎 | ONNX Runtime，CPU/GPU 可切 | 多为纯 CPU 或绑定 CUDA |
@@ -113,7 +115,7 @@ PyInstaller                       onedir 打包
 Inno Setup                        安装包
 ```
 
-**架构**
+### 架构
 
 ```
 main.py                 入口：单实例 → 主题/字体 → 托盘 + 热键 + 引擎预热
