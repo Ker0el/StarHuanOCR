@@ -27,7 +27,7 @@ Windows 截图 OCR 工具 · 中文离线识别 · 免费开源
 识别全部在**本机离线**完成：内置 PaddleOCR 的 PP-OCRv6 模型，用 ONNX Runtime 推理，不传图、不联网、不排队。
 
 <div align="center">
-  <img src="docs/images/result.png" width="420" alt="识别结果窗口">
+  <img src="docs/images/settings.png" width="420" alt="设置界面">
 </div>
 
 ## 特性
@@ -88,10 +88,6 @@ F1  →  屏幕变暗  →  拖拽框选  →  松手  →  文字已在剪贴�
 | 翻译 | 启用翻译（DeepSeek）/ API Key / 自动翻译 | 关 / 空 / 关 |
 | 识别 | 优先使用 GPU / 识别精度 | 开 / 自动 |
 | 通用 | 开机自启 / 检查更新 | 开 / 开 |
-
-<div align="center">
-  <img src="docs/images/settings.png" width="380" alt="设置界面">
-</div>
 
 **识别精度**：`自动` 会在 GPU 上选 medium（更准）、CPU 上选 small（更快）；也可以手动锁定。两档模型都在安装包里，切换不需要下载。
 
